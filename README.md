@@ -171,16 +171,21 @@ reads your storefront's own product JSON, keys everything by SKU, pushes prices 
 and wires any `data-togenar-add-to-cart` button to `/cart/add.js`:
 
 ```liquid
+{%- assign togenar_project = product.metafields.togenar.project.value -%}
+{%- if togenar_project != blank -%}
 <script type="module" src="https://model.togenar.com/embed/togenar-shopify.js"></script>
 
-<togenar-embed project="YOUR_PROJECT_ID" configurator shopify
+<togenar-embed project="{{ togenar_project | escape }}" configurator shopify
   shopify-handles="{{ product.handle }}"
   shopify-currency="{{ cart.currency.iso_code }}"></togenar-embed>
 
 <button data-togenar-add-to-cart disabled>Add to cart</button>
+{%- endif -%}
 ```
 
-Pasteable into a **Custom Liquid** block as-is — full attribute reference in the
+Pasteable into a **Custom Liquid** block on one product template for every configurable
+product. Each product names its project in the `togenar.project` metafield. Install steps and
+the full attribute reference are in the
 [Shopify connector docs](https://docs.togenar.com/commerce/shopify/). Also importable as
 `@togenar/embed/shopify`. The manual pattern below is what the connector does under the
 hood, kept for custom setups.
@@ -253,7 +258,7 @@ the events report:
 | `getControls()` | What the viewer's own controls would be offering right now — `{ ar, photo, dimensions: { enabled, on }, annotations: { enabled, on }, resetView }`. With `controls="off"` this is how your buttons know which ones are live; the `togenar:controls` event fires on every change. |
 | `resetCamera()` | Ease the camera back to the opening framing. Show your own button while `getControls().resetView` is true — that is when the viewer would have shown its own. |
 | `reset()` | Back to the published default. |
-| `addedToCart(detail?)` | Confirms that your cart call succeeded — call it from your own Add-to-cart handler. On **Android** this is what credits an AR-driven sale: Google allows no button inside AR, and Togenar does not render a second one over yours, so an add that lands immediately after the shopper leaves AR is attributed to that session. |
+| `addedToCart(detail?)` | Confirms that your cart call succeeded — call it from your own Add-to-cart handler. On **Android** this is what credits an AR-driven sale: Google allows no button inside AR, and Togenar does not render a second one over yours, so an add that lands immediately after the shopper leaves AR is attributed to that session. Every call counts as a cart add. `value` and `currency` are optional and go together. |
 | `getShareLink()` / `getQr()` | Short share link and the "scan for AR" QR of the current config. |
 | `getSnapshot(options?)` | PNG of the current config. Default: the fitted product hero, 768 × 768. `{ framing: 'view' }`: what the shopper sees through the current camera, the image your photo button should save. `width` / `height` set the size (long side up to 2048). |
 

@@ -387,6 +387,10 @@ export declare class TogenarEmbed extends HTMLElement {
    * AR and reports nothing when the shopper leaves it, so an add landing shortly after
    * they walk out of AR is credited to that AR session. Without this call, the sale looks
    * like it came from nowhere.
+   *
+   * Every call counts as a cart add, with or without `detail`. `value` (major units) and
+   * `currency` (ISO 4217) travel as a pair: send both or neither. `quantity` and `sku` are
+   * optional.
    */
   addedToCart(detail?: Record<string, unknown>): void;
 

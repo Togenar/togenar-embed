@@ -3,6 +3,17 @@
 Every release of `@togenar/embed`. The release workflow reads the section for the version being
 published and refuses to tag without one, so a version that is not described here cannot ship.
 
+## 1.10.1
+
+Documentation and type comments only. The JavaScript is the same as in 1.10.0.
+
+- **Shopify snippet for one product template.** The Custom Liquid example reads the project from the
+  `togenar.project` product metafield and renders nothing on a product that has none, so one
+  template covers every configurable product.
+- **`addedToCart(detail?)` is spelled out.** Every call counts as a cart add, with or without
+  `detail`. `value` and `currency` travel as a pair: send both or neither. `quantity` and `sku` are
+  optional.
+
 ## 1.10.0
 
 - **Your own annotations button.** `setAnnotations(on?)` / `toggleAnnotations()` show or hide the
