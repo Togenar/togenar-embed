@@ -231,7 +231,11 @@ export interface TogenarProductChange {
 
 export interface TogenarSelectionResult extends TogenarResult {
   selection: TogenarSelection;
-  /** `'blocked'` when the option cannot be picked right now; the selection is unchanged. */
+  /**
+   * Why the selection is unchanged: `'blocked'` (a rule or stock rules the option out right now),
+   * `'not in picker'` (the panel does not offer the part, `inPicker: false`), `'selection refused'`
+   * (the viewer could not apply it) or `'unknown part/variant handle'`.
+   */
   error?: string;
   /** Present with `error: 'blocked'`. */
   reason?: TogenarDisabledReason;
@@ -282,7 +286,10 @@ export declare class TogenarEmbed extends HTMLElement {
    * An option a rule or the store's stock blocks resolves
    * `{ ok: false, error: 'blocked', reason, blockedBy, selection }` and changes nothing —
    * the same options `getOptions()` reports with `available: false`.
-   * Rejects on an unknown handle or timeout.
+   * A part the panel does not offer (`getOptions()` reports it with `inPicker: false`) resolves
+   * `{ ok: false, error: 'not in picker', selection }` and changes nothing.
+   * An unknown handle resolves `{ ok: false, error: 'unknown part/variant handle' }`.
+   * Rejects only on timeout or when the embed disconnects.
    */
   select(partKey: string, variantKey: string): Promise<TogenarSelectionResult>;
 

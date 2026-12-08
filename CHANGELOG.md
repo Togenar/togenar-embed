@@ -3,6 +3,19 @@
 Every release of `@togenar/embed`. The release workflow reads the section for the version being
 published and refuses to tag without one, so a version that is not described here cannot ship.
 
+## 1.10.2
+
+- **`select()` no longer reports success for a part the panel does not offer.** A part a link
+  group drives and the panel hides (`getOptions()` reports it with `inPicker: false`) resolved
+  `{ ok: true }` with the selection unchanged. It now resolves
+  `{ ok: false, error: 'not in picker', selection }`. Pick the driving part, or turn on
+  "Show in picker" for the driven part in the editor.
+- **An unknown handle resolves, it does not reject.** The documentation said `select()` rejects on
+  an unknown handle; it resolves `{ ok: false, error: 'unknown part/variant handle' }`. The promise
+  rejects only on timeout or when the embed disconnects.
+- Served by the viewer, so it reaches every embed as soon as it loads the current viewer; this
+  release corrects the types and the documentation.
+
 ## 1.10.1
 
 Documentation and type comments only. The JavaScript is the same as in 1.10.0.
