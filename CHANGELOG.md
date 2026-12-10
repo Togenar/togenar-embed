@@ -3,6 +3,54 @@
 Every release of `@togenar/embed`. The release workflow reads the section for the version being
 published and refuses to tag without one, so a version that is not described here cannot ship.
 
+## 1.11.0
+
+- **Blocked options say how the published panel shows them.** `getOptions()` variants and
+  `getGroups()` members carry `blockedMode` while `available` is `false`: `'hide'` when the rule
+  leaves the option out of the panel, `'disable'` when it shows it greyed out, as set per rule in
+  the editor. A custom panel that hid every blocked option, or greyed out every one, differed from
+  the published panel. `null` while the option can be picked.
+- **`getSpecSheet(format)`.** The summary's PDF and CSV as a file (`Blob`) for a custom panel's
+  own download buttons, with the same rows and SKUs, counted as the same `export_pdf` /
+  `export_csv` in analytics. A panel drawn with `picker="off"` had no way to offer either.
+- **`enquire()`.** The summary's enquire button for a custom panel's own button: counted as the
+  same `enquire` in analytics and reported as `togenar:configurator:enquire` with the same detail.
+  With the project's quote form on, the viewer opens that form over the 3D view, also with
+  `picker="off"`, where the form could not open before. Without the form only the event is sent,
+  for your own form. `{ ok: false, error: 'enquiry not enabled' }` when neither the quote form
+  nor the `enquire` attribute is on.
+- **`getTheme()`.** Returns the picker mode set in the editor and the palette and logo the
+  published panel takes from the workspace branding, so a custom panel can match its layout and
+  colours instead of guessing them.
+- **Axis switches are described.** Groups that share an axis switch together and the
+  published panel draws one switch for them. `getGroups()` now gives such groups `axis`: the
+  first group carries the switch's `values` with `showPart()` handles, the others are marked as
+  following it. A custom panel used to draw a separate switch per group.
+- **Two panel fixes on axes.** An axis whose first group has fewer than two distinct values
+  removed its groups' switches from the panel, so the visitor could not change those modules;
+  those groups now keep their own switch. A value only a later group carried was offered as an
+  option that did nothing when clicked; the switch now offers only values its first group can
+  take.
+- **The "None" option is marked.** A variant that removes the part carries `empty: true` in
+  `getOptions()`. The published panel draws it as an empty dashed swatch, not as its stored
+  colour; a custom panel could not tell it apart from a dark colour swatch.
+- **Open/close progress reaches the host.** The new `togenar:configurator:animation_change`
+  event fires when an option's clip starts and when it settles, with `open` and `moving`, at the
+  moments the published panel's switch reads *Opening…*, *Open*, *Closing…* and *Closed*.
+  `getOptions()` reports `animationState: { open, moving }`. Before, a custom panel could only
+  read `open` and had to guess when the clip ended.
+- **`setAnimationState()` documentation corrected.** It said an unknown handle rejects; it
+  resolves `{ ok: false, error: 'unknown part handle' }`. The custom UI guide said the same of
+  `select()`, which was corrected elsewhere in 1.10.2.
+- **`reset()` and the panel's Start over bring back the published modules.** Both reset the
+  options of the open product but left a module slot on the module the visitor had switched to,
+  so a product reset after picking another module did not reopen as published. The default module
+  of every slot now comes back as well, and so does the colour of a module that is no longer on
+  show: one recoloured and then swapped out used to reappear in its changed colour. The other
+  products in a multi-product scene are left as they are.
+- Served by the viewer, so it reaches every embed as soon as it loads the current viewer; this
+  release adds the fields and the event to the types and the documentation.
+
 ## 1.10.2
 
 - **`select()` no longer reports success for a part the panel does not offer.** A part a link

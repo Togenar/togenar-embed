@@ -594,6 +594,18 @@ class TogenarEmbed extends HTMLElement {
     return this.#request('getProducts');
   }
 
+  getTheme() {
+    return this.#request('getTheme');
+  }
+
+  getSpecSheet(format) {
+    return this.#request('getSpecSheet', { format: String(format) });
+  }
+
+  enquire() {
+    return this.#request('enquire');
+  }
+
   selectProduct(productKey) {
     return this.#request('selectProduct', { productKey: String(productKey ?? '') });
   }

@@ -46,6 +46,13 @@ export interface TogenarBlockingChoice {
  */
 export type TogenarDisabledReason = 'rule' | 'stock';
 
+/**
+ * How the viewer's own panel shows an option while it cannot be picked, as the rule was set in the
+ * editor: `'hide'` leaves it out, `'disable'` shows it dimmed. Render yours the same way so both
+ * panels offer the same choices.
+ */
+export type TogenarBlockedMode = 'hide' | 'disable';
+
 export interface TogenarVariant {
   variantId: string;
   /** The value to pass to `select()` — the same handle that appears in `?part=…`. */
@@ -62,10 +69,14 @@ export interface TogenarVariant {
   swatchImage?: string | null;
   modelName?: string;
   isDefault: boolean;
+  /** `true` on the "None" variant that removes the part; its `swatch` is not a colour to show. */
+  empty?: boolean;
   /** `false` while a rule or the store's stock blocks this variant. */
   available?: boolean;
   /** Why `available` is `false`; `null` while the variant can be picked. */
   disabledReason?: TogenarDisabledReason | null;
+  /** How the viewer's own panel shows this variant while `available` is `false`; `null` while it can be picked. */
+  blockedMode?: TogenarBlockedMode | null;
   /**
    * The selections a rule blocks this variant on, e.g. *Body: Oak* — enough to tell the shopper
    * what to change. Empty for stock, and for a variant that is ruled out only because picking it
@@ -107,6 +118,8 @@ export interface TogenarGroupMember {
   available?: boolean;
   /** `'rule'` while blocked, otherwise `null`. */
   disabledReason?: TogenarDisabledReason | null;
+  /** How the viewer's own panel shows this module while `available` is `false`; `null` while it can be picked. */
+  blockedMode?: TogenarBlockedMode | null;
   /** The selections that block this module. */
   blockedBy?: TogenarBlockingChoice[];
 }
@@ -115,11 +128,37 @@ export interface TogenarGroupMember {
  * A visibility group: an exclusive choice between member parts (only one is shown at a
  * time) — the product's module slots, e.g. "Shelf 1" with 22 alternatives.
  */
+/** One option of an axis switch: a value, and the module of the axis's first group that carries it. */
+export interface TogenarAxisValue {
+  value: string;
+  label: string;
+  partId: string;
+  /** Pass to `showPart()`; every group on the axis follows. */
+  partKey: string | null;
+  thumb: string | null;
+  /** The value on screen. Several modules can carry one value, so match on this, not `activePartId`. */
+  active: boolean;
+}
+
+/**
+ * Groups on one axis switch together, and the published panel draws ONE switch for them. The
+ * axis's first group (`primary: true`) carries that switch's `values`; the other groups follow it
+ * and the panel draws no switch of their own.
+ */
+export interface TogenarGroupAxis {
+  axisId: string;
+  label: string;
+  primary: boolean;
+  values?: TogenarAxisValue[];
+}
+
 export interface TogenarGroup {
   groupId: string;
   label: string;
   activePartId: string | null;
   members: TogenarGroupMember[];
+  /** `null` unless the group belongs to an axis switch. */
+  axis?: TogenarGroupAxis | null;
 }
 
 export interface TogenarGroupResult extends TogenarResult {
@@ -148,8 +187,8 @@ export interface TogenarOption {
   visibility?: TogenarOptionVisibility;
   variants: TogenarVariant[];
 
-  /** Present when the SELECTED variant opens/closes: where it stands right now. */
-  animationState?: { open: boolean };
+  /** Present when the SELECTED variant opens/closes: where it stands right now. `moving` while its clip plays. */
+  animationState?: { open: boolean; moving?: boolean };
 }
 
 /**
@@ -221,6 +260,67 @@ export interface TogenarProductResult extends TogenarResult {
   product?: string | null;
   selection?: TogenarPart[];
   error?: string;
+}
+
+/**
+ * An open/close clip started or settled. `moving` with `open` is opening, `moving` without `open`
+ * is closing; `moving: false` is settled. Picking another option is a `selection_change`, not this.
+ */
+export interface TogenarAnimationChange {
+  partId: string;
+  partKey: string | null;
+  variantId: string;
+  handle: string | null;
+  open: boolean;
+  moving: boolean;
+}
+
+/**
+ * The colours the published panel derives from the brand colour: `accent` fills, `accentHover`
+ * on hover, `accentInk` for lines and text on white (at least 3:1), `onAccent` for text on
+ * `accent` (black or white, at least 4.5:1), `selected` behind a chosen option.
+ */
+export interface TogenarAccentPalette {
+  accent: string;
+  accentHover: string;
+  accentInk: string;
+  onAccent: string;
+  selected: string;
+}
+
+export interface TogenarTheme {
+  /**
+   * `'list'`: every part open at once and the camera stays put. `'accordion'`: one part open at
+   * a time, and opening it flies the camera to the part (what `focusPart()` does).
+   */
+  pickerMode: 'list' | 'accordion';
+  /** `null` when the workspace has no brand colour; the published panel then keeps its default. */
+  accent: TogenarAccentPalette | null;
+  /** The logo the published viewer puts on the stage next to its own panel, https only; `null` when there is none. */
+  logo: { url: string; alt: string } | null;
+}
+
+export interface TogenarSpecSheetResult extends TogenarResult {
+  /** `'format must be pdf or csv'`, or `'pdf unavailable'` when the PDF library could not load. */
+  error?: string;
+  filename?: string;
+  /** `'application/pdf'` or `'text/csv'`. */
+  type?: string;
+  file?: Blob;
+}
+
+export interface TogenarEnquireResult extends TogenarResult {
+  /** `true` when the project's enquiry form opened in the viewer, `false` when only `togenar:configurator:enquire` was sent for your own form. */
+  form?: boolean;
+  /** `'enquiry not enabled'` when neither the project's enquiry form nor the `enquire` attribute is on. */
+  error?: string;
+}
+
+/** `togenar:configurator:enquire`: the configuration an enquiry was started on. */
+export interface TogenarEnquiry {
+  parts: TogenarPart[];
+  skus: string[];
+  shareUrl: string;
 }
 
 export interface TogenarProductChange {
@@ -299,8 +399,9 @@ export declare class TogenarEmbed extends HTMLElement {
    * that only wants the door open does not re-pick the door.
    *
    * `getOptions()` reports which variant carries one (`variants[].animation`) and where the
-   * selected one currently stands (`animationState.open`). Rejects on an unknown handle; resolves
-   * `{ ok: false }` when the current variant has no open/close animation.
+   * selected one currently stands (`animationState.open`). Resolves `{ ok: false }` when the
+   * current variant has no open/close animation or the handle is unknown; the clip's progress
+   * arrives as `togenar:configurator:animation_change`.
    */
   setAnimationState(partKey: string, open: boolean): Promise<{ ok: boolean; open?: boolean; error?: string }>;
 
@@ -316,6 +417,26 @@ export declare class TogenarEmbed extends HTMLElement {
    * `selectProduct()`-ready keys and which one is on screen. Empty when the project has none.
    */
   getProducts(): Promise<TogenarProduct[]>;
+
+  /**
+   * How the published panel is styled, so a custom panel can match it: the picker mode set in
+   * the editor and the workspace's brand colour and logo. `null` before the configurator loads.
+   */
+  getTheme(): Promise<TogenarTheme | null>;
+
+  /**
+   * The published summary's spec sheet as a file, for your own "Download PDF" / "Download CSV"
+   * button: the same document, rows and SKUs the summary panel downloads, counted as the same
+   * export in the project's analytics. Save it from your button's click handler.
+   */
+  getSpecSheet(format: 'pdf' | 'csv'): Promise<TogenarSpecSheetResult>;
+
+  /**
+   * The summary's enquire button for your own panel: counted as the same enquiry in the project's
+   * analytics and reported as `togenar:configurator:enquire`. With the project's enquiry form on,
+   * the viewer opens that form over the 3D view, also when the built-in panel is hidden.
+   */
+  enquire(): Promise<TogenarEnquireResult>;
 
   /**
    * Switch the product, e.g. `selectProduct('one-seater')`. Resolves after the new product has
@@ -335,7 +456,7 @@ export declare class TogenarEmbed extends HTMLElement {
    */
   showPart(partKey: string): Promise<TogenarGroupResult>;
 
-  /** Reset the configuration to the published default. */
+  /** Reset the open product to its published default: default options, the default module of every slot and the default colour of the modules not on show. */
   reset(): Promise<TogenarSelectionResult>;
 
   /**
@@ -445,6 +566,8 @@ export interface TogenarEventMap {
   'togenar:error': CustomEvent<{ message?: string; [key: string]: unknown }>;
   'togenar:configurator:selection_change': CustomEvent<TogenarSelection>;
   'togenar:configurator:product_change': CustomEvent<TogenarProductChange>;
+  'togenar:configurator:animation_change': CustomEvent<TogenarAnimationChange>;
+  'togenar:configurator:enquire': CustomEvent<TogenarEnquiry>;
   'togenar:commerce:add_to_cart_success': CustomEvent<Record<string, unknown>>;
   'togenar:ar-busy': CustomEvent<{ busy: boolean }>;
 }
