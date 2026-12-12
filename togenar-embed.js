@@ -143,6 +143,7 @@ class TogenarEmbed extends HTMLElement {
   #arBusy = false;
   #arAutoLaunchUntil = 0;
   #frameLoaded = false;
+  #frameKey = null;
   #framePreview = null;
   #pendingPreview = null;
   #previewSent = null;
@@ -406,9 +407,9 @@ class TogenarEmbed extends HTMLElement {
     const reflection = boolAttr(this.getAttribute('reflection'));
     const controls = !this.#controlsOff();
 
+    const explicitPage = pick(this.getAttribute('page-url'));
     const pageUrl = (() => {
-      const explicit = pick(this.getAttribute('page-url'));
-      const raw = explicit || (typeof window !== 'undefined' && window.location ? window.location.href : '');
+      const raw = explicitPage || (typeof window !== 'undefined' && window.location ? window.location.href : '');
       if (!raw) return null;
       try {
         const u = new URL(raw, window.location.href);
@@ -426,7 +427,7 @@ class TogenarEmbed extends HTMLElement {
       return;
     }
 
-    const url = buildViewerUrl({
+    const frame = {
       baseUrl,
       project,
       sceneId,
@@ -435,7 +436,6 @@ class TogenarEmbed extends HTMLElement {
       configurator,
       headless,
       launcher,
-      preview: previewRenewal ? this.#framePreview : preview,
       width: this.clientWidth || null,
       height: this.clientHeight || null,
       sizeHints,
@@ -445,10 +445,12 @@ class TogenarEmbed extends HTMLElement {
       reflection,
       controls,
       arHost: !launcher,
-      pageUrl,
-    });
+    };
+    // The host's own address is not what the frame shows: a host that rewrites it (history.replaceState)
+    // must not reload the running viewer. An explicit page-url still does.
+    const frameKey = (token) => buildViewerUrl({ ...frame, preview: token, pageUrl: explicitPage ? pageUrl : null });
 
-    if (this.#iframe.src !== url) {
+    if (frameKey(previewRenewal ? this.#framePreview : preview) !== this.#frameKey) {
       this.#status.style.display = 'none';
 
       this.#bridged = false;
@@ -458,7 +460,9 @@ class TogenarEmbed extends HTMLElement {
       try { this.#clearArBusy(); } catch {}
       try { this.#updateArButton(); } catch {}
 
+      const url = buildViewerUrl({ ...frame, preview, pageUrl });
       this.#frameLoaded = false;
+      this.#frameKey = frameKey(preview);
       this.#framePreview = preview;
       this.#pendingPreview = null;
       this.#previewSent = null;

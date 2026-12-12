@@ -3,6 +3,18 @@
 Every release of `@togenar/embed`. The release workflow reads the section for the version being
 published and refuses to tag without one, so a version that is not described here cannot ship.
 
+## 1.11.1
+
+- **A host that rewrites its own address no longer reloads the viewer.** The frame address
+  carries the embedding page's address for the AR hand-off, so the first attribute change after a
+  `history.replaceState` reloaded the running viewer. For a host that renews `preview` in place,
+  as the Togenar panel does every four minutes, that was every renewal. The page address is still
+  read when the frame loads, and an explicit `page-url` change still reloads it.
+- **A reload opens with the current `preview` token.** A frame whose token had been renewed in
+  place reloaded (after a `lang`, `scene-id` or other change) with the token it was first opened
+  with. That token could have expired by then, and an expired token is served the published
+  version instead of the draft.
+
 ## 1.11.0
 
 - **Blocked options say how the published panel shows them.** `getOptions()` variants and
