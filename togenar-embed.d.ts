@@ -596,6 +596,13 @@ export interface TogenarEmbedAttributes {
   launcher?: string | boolean;
   /** Render the configurator rather than a plain viewer. */
   configurator?: string | boolean;
+  /**
+   * The configuration to open with, in the share link's parameters: `body=walnut&legs=chrome`, or
+   * `sku=OSLO-BODY-WALNUT` for a SKU your store already knows. The viewer loads that variant first,
+   * so a variant page does not download the default and then a second model. Read when the frame
+   * loads; change the configuration afterwards with `select()`.
+   */
+  selection?: string;
   /** Built-in option picker: on by default; turn off to supply your own UI. */
   picker?: string;
   preview?: string;
@@ -623,8 +630,9 @@ export interface TogenarEmbedAttributes {
   /**
    * Product-page URL handed to the viewer for AR flows: it becomes the Quick Look
    * canonical URL, and the QR/AR hand-off returns the shopper to this page (with
-   * `togenar_ar_cart=1` after an AR add-to-cart tap). Defaults to the embedding page's
-   * own URL. Honoured only when the URL's domain is on the workspace embed allowlist.
+   * `togenar_ar_cart=1` after an AR add-to-cart tap; the embed there opens on that
+   * configuration, ahead of `selection`). Defaults to the embedding page's own URL.
+   * Honoured only when the URL's domain is on the workspace embed allowlist.
    */
   'page-url'?: string;
 }

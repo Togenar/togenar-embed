@@ -14,6 +14,17 @@ const pick = (v) => {
   return s.length ? s : null;
 };
 
+// An AR add-to-cart tap that ended on another device (the shopper scanned the QR code) lands on this
+// page with the configuration in its address and togenar_ar_cart=1 (the viewer's buildCartReturnUrl).
+// The frame opens on that configuration, so the cart line is what the shopper saw in AR.
+const arCartReturnSelection = () => {
+  if (typeof window === 'undefined' || !window.location) return null;
+  const params = new URLSearchParams(window.location.search);
+  if (params.get('togenar_ar_cart') !== '1') return null;
+  params.delete('togenar_ar_cart');
+  return params.toString() || null;
+};
+
 const encodePathSegments = (p) => {
   try {
     if (typeof p !== 'string') return '';
@@ -43,6 +54,7 @@ const buildViewerUrl = ({
   controls,
   arHost,
   pageUrl,
+  selection,
 }) => {
   const base = new URL(baseUrl || DEFAULT_BASE_URL);
   const url = launcher ? new URL('/embed/launcher.html', base) : new URL('/embed/viewer.html', base);
@@ -63,6 +75,15 @@ const buildViewerUrl = ({
   if (reflection) url.searchParams.set('reflection', '1');
   if (controls === false) url.searchParams.set('controls', 'off');
   if (pageUrl) url.searchParams.set('page', pageUrl);
+
+  // The opening configuration in the share link's parameters, so the viewer loads that variant first
+  // instead of the default and then a second model. Keys set above win; draft tokens travel in `preview`.
+  if (selection) {
+    const owned = new Set(url.searchParams.keys());
+    for (const [key, value] of new URLSearchParams(selection)) {
+      if (key && !owned.has(key) && !PREVIEW_TOKEN_KEYS.has(key)) url.searchParams.append(key, value);
+    }
+  }
 
   if (preview) {
     try {
@@ -399,6 +420,9 @@ class TogenarEmbed extends HTMLElement {
     const headless = mode === 'headless' || pickerAttr === 'off' || pickerAttr === 'none' || pickerAttr === 'false';
     const preview = pick(this.getAttribute('preview')) || null;
     const previewRenewal = this.#isPreviewRenewal(preview);
+    // First value of a key wins in the viewer, so the configuration from AR goes ahead of the page's own.
+    const selection = [arCartReturnSelection(), pick(this.getAttribute('selection'))?.replace(/^\?/, '')]
+      .filter(Boolean).join('&') || null;
 
     const sizeHints = boolAttr(this.getAttribute('size-hints'));
     const skipAnalytics = boolAttr(this.getAttribute('na'));
@@ -445,10 +469,12 @@ class TogenarEmbed extends HTMLElement {
       reflection,
       controls,
       arHost: !launcher,
+      selection,
     };
     // The host's own address is not what the frame shows: a host that rewrites it (history.replaceState)
-    // must not reload the running viewer. An explicit page-url still does.
-    const frameKey = (token) => buildViewerUrl({ ...frame, preview: token, pageUrl: explicitPage ? pageUrl : null });
+    // must not reload the running viewer. An explicit page-url still does. `selection` only opens the
+    // frame: changing it later must not reload a configuration the shopper has moved on from.
+    const frameKey = (token) => buildViewerUrl({ ...frame, preview: token, pageUrl: explicitPage ? pageUrl : null, selection: null });
 
     if (frameKey(previewRenewal ? this.#framePreview : preview) !== this.#frameKey) {
       this.#status.style.display = 'none';

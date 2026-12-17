@@ -51,6 +51,12 @@ Common attributes: `configurator` (enable option picking), `aspect="16/9" | "1/1
 `height="520px"`, `lang`, `picker="off"` (hide the built-in panel and drive it from your own
 UI — see §5), `mode="launcher"` (device-adaptive AR launcher page instead of the inline viewer).
 
+On a page for one variant, open on that variant with `selection`: the share link's parameters
+(`selection="body=walnut"`) or your store's SKU (`selection="sku=OSLO-BODY-WALNUT"`). The viewer
+then loads that variant first. Calling `select()` after `togenar:ready` instead downloads the default
+model and then a second one, and on a slow line shows the default until the second arrives.
+`selection` is read when the frame loads. Change the configuration afterwards with `select()`.
+
 ---
 
 ## 2. Add to cart in three steps
@@ -140,12 +146,18 @@ shopper to your page with the configuration and `togenar_ar_cart=1`.
 ```js
 const q = new URLSearchParams(location.search);
 if (q.get('togenar_ar_cart') === '1') {
-  addToCart(tg.getSkus(), tg.getShareUrl());   // same handler as your button
-
-  q.delete('togenar_ar_cart');                 // a refresh must not add twice
-  history.replaceState(null, '', location.pathname + (q.toString() ? `?${q}` : '') + location.hash);
+  const addFromAr = () => {
+    addToCart(tg.getSkus(), tg.getShareUrl()); // same handler as your button
+    q.delete('togenar_ar_cart');               // a refresh must not add twice
+    history.replaceState(null, '', location.pathname + (q.toString() ? `?${q}` : '') + location.hash);
+  };
+  if (tg.getSelection()) addFromAr();
+  else tg.addEventListener('togenar:configurator:selection_change', addFromAr, { once: true });
 }
 ```
+
+The embed opens on the configuration in that address, ahead of its `selection` attribute. Its SKUs
+arrive with the first `selection_change`, which is why the add waits for it.
 
 | Attribute | Purpose |
 | --- | --- |
@@ -173,10 +185,12 @@ and wires any `data-togenar-add-to-cart` button to `/cart/add.js`:
 ```liquid
 {%- assign togenar_project = product.metafields.togenar.project.value -%}
 {%- if togenar_project != blank -%}
+<script type="module" src="https://model.togenar.com/embed/togenar-embed.js"></script>
 <script type="module" src="https://model.togenar.com/embed/togenar-shopify.js"></script>
 
 <togenar-embed project="{{ togenar_project | escape }}" configurator shopify
   shopify-handles="{{ product.handle }}"
+  selection="{%- if product.selected_variant.sku != blank -%}sku={{ product.selected_variant.sku | url_param_escape }}{%- endif -%}"
   shopify-currency="{{ cart.currency.iso_code }}"></togenar-embed>
 
 <button data-togenar-add-to-cart disabled>Add to cart</button>

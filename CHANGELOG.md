@@ -3,6 +3,29 @@
 Every release of `@togenar/embed`. The release workflow reads the section for the version being
 published and refuses to tag without one, so a version that is not described here cannot ship.
 
+## 1.12.0
+
+- **`selection`: open on the variant the page is about.** A page that opened the embed and then
+  called `select()` after `togenar:ready` made every visitor download the default model and then
+  a second one, and on a slow line showed the default, markers and all, until the second arrived.
+  `selection` carries the opening configuration in the share link's parameters
+  (`selection="fabric=green"`), so the viewer's first and only model is that variant. It is read
+  when the frame loads. Parameters other attributes set keep their attribute's value, and a draft
+  token still travels only in `preview`.
+- **Open by SKU.** `selection="sku=OSLO-BODY-WALNUT"` opens the option carrying that SKU without
+  knowing the part key, and on a configurator with several products, the product that carries it.
+  The same `?sku=` works on share links. A part named "SKU" now takes the key `opt-sku`, as parts
+  named after other link parameters already did.
+- **An AR add-to-cart return adds what the shopper saw in AR.** A desktop shopper who scanned the
+  QR code returns to the product page with the configuration in its address and
+  `togenar_ar_cart=1`. The embed now opens on that configuration, ahead of `selection`, so the
+  Shopify connector adds it instead of the default. A configuration the page address already
+  carried no longer overrides the one from AR. The add-to-cart example for other stores waits for
+  the first `selection_change`, whose SKUs it adds.
+- **Shopify: a `?variant=` link opens on that variant.** The connector snippet passes the selected
+  variant's SKU, so a collection card or a shopping ad that links one variant opens on it instead
+  of the default. Paste the snippet again from the **Embed code** dialog to get it.
+
 ## 1.11.1
 
 - **A host that rewrites its own address no longer reloads the viewer.** The frame address
