@@ -3,6 +3,46 @@
 Every release of `@togenar/embed`. The release workflow reads the section for the version being
 published and refuses to tag without one, so a version that is not described here cannot ship.
 
+## 1.15.0
+
+- **The AR button appears with the other controls.** It used to appear while the product was still
+  loading, and a tap that early could open a single part of a product made of several. It is now
+  offered once the viewer has finished opening, the same moment as the photo and measurement buttons.
+- **AR is ready sooner on a slow connection.** The AR file is asked for as soon as the selection is
+  known instead of after its 3D models have been downloaded, and the configuration a shopper taps
+  goes ahead of the ones they only browsed.
+- **The launcher's messages reach every AR button.** "Slow connection", "still being prepared",
+  "AR ready" and "could not be prepared" were shown on the launcher page only. The viewer now shows
+  them for the built-in button and for your own, in its own language, and `togenar:ar-notice`
+  carries the same `{ kind, text }` to your page.
+- The built-in button fills up while the AR file is being prepared.
+
+## 1.14.0
+
+- **The AR button says what it is doing.** While the AR file was being prepared or downloaded the
+  built-in button only span. It now reads "Preparing AR", "Opening AR" and, on Safari, "AR is
+  ready, tap to open", in English, Turkish or Russian by the `lang` attribute.
+- **The AR button no longer locks after AR closes.** iOS can show Quick Look without hiding the
+  page, and the button then stayed disabled for 45 seconds, so opening the same product again had
+  to wait. It takes a tap again 5 seconds after a launch, and touching the page ends the wait.
+- **Safari opens a freshly prepared file from a tap.** When a configuration's file was not ready at
+  the tap, the page itself was sent to the file once it was. The button now waits, says the file is
+  ready, and the next tap opens Quick Look the same way as for a file that was ready all along.
+  Android and other iOS browsers still open AR by themselves.
+- **`togenar:ar-busy` carries `phase`:** `preparing`, `opening`, `ready` or `idle`. `busy` is
+  `true` in the first two. If you draw your own AR button, show `ready` as "tap to open".
+
+## 1.13.0
+
+- **Shopify: the theme's cart icon and drawer follow the connector's add.** Horizon and the
+  themes built from it redraw the cart from Shopify's standard storefront events, which only the
+  theme's own Add to cart button sent, so after the connector's add the cart icon kept the old
+  count until the page was reloaded. The connector now sends `shopify:cart:lines-update` around
+  every add, settled with the cart once Shopify has it, and `shopify:cart:error` when the add
+  fails. The theme updates its icon and drawer as it does for its own button, and opens the
+  drawer when it is set to. The new `standardEvents` option takes the events module (`null`
+  sends neither event); by default it is imported from Shopify's CDN.
+
 ## 1.12.0
 
 - **`selection`: open on the variant the page is about.** A page that opened the embed and then

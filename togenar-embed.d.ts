@@ -530,8 +530,9 @@ export declare class TogenarEmbed extends HTMLElement {
    * within that user gesture. URLs are pre-cached from the viewer's `ar-urls` stream, so
    * there is no round-trip to consume the activation. The DOM action has already happened
    * by the time the promise resolves. When the launch URL is still being prepared
-   * server-side, resolves `{ ok: true, method: 'preparing' }` and the launch completes
-   * automatically once the viewer streams the fresh URL.
+   * server-side, resolves `{ ok: true, method: 'preparing' }`. Android and iOS browsers other
+   * than Safari then launch by themselves; Safari opens Quick Look from a tap only, so
+   * `togenar:ar-busy` reports `phase: 'ready'` and the next `enterAR()` tap opens it.
    */
   enterAR(): Promise<TogenarArResult>;
 
@@ -569,8 +570,13 @@ export interface TogenarEventMap {
   'togenar:configurator:animation_change': CustomEvent<TogenarAnimationChange>;
   'togenar:configurator:enquire': CustomEvent<TogenarEnquiry>;
   'togenar:commerce:add_to_cart_success': CustomEvent<Record<string, unknown>>;
-  'togenar:ar-busy': CustomEvent<{ busy: boolean }>;
+  'togenar:ar-busy': CustomEvent<{ busy: boolean; phase: TogenarArPhase }>;
+  /** What the viewer is telling the shopper about an AR launch; `kind` is null when that is over. */
+  'togenar:ar-notice': CustomEvent<{ kind: 'progress' | 'success' | 'warning' | null; text: string }>;
 }
+
+/** `ready`: the file is prepared and Safari is waiting for the shopper's tap to open it. */
+export type TogenarArPhase = 'idle' | 'preparing' | 'ready' | 'opening';
 
 declare global {
   interface HTMLElementTagNameMap {

@@ -124,6 +124,7 @@ arBtn.addEventListener('click', () => {
 });
 tg.addEventListener('togenar:ar-busy', (e) => {
   arBtn.setAttribute('aria-busy', String(e.detail.busy));
+  arBtn.textContent = e.detail.phase === 'ready' ? 'AR is ready, tap to open' : 'View in your room';
 });
 ```
 
@@ -133,7 +134,8 @@ workspace plan; on desktop, use `getQr()` for a "scan to view in AR" code.
 
 On a slow connection the AR file takes a while to arrive. `togenar:ar-busy` fires with
 `busy: true` on the tap and `busy: false` once the shopper is back from AR or the launch ended
-without it, so your button can show it is working; `isArBusy()` answers the same synchronously.
+without it, so your button can show it is working; `isArBusy()` answers the same synchronously. When the file
+had to be prepared first, Safari needs a second tap to open it: `phase` is then `ready`.
 
 ### When AR finishes on a different device
 
@@ -295,7 +297,8 @@ Listen with `tg.addEventListener('togenar:<name>', e => …)`:
 | `togenar:configurator:product_change` | The product changed — from the built-in panel's product header or your `selectProduct()` call. `detail = { product, productId, label }`. A `selection_change` follows with the new product's parts; redraw your panel from that. |
 | `togenar:configurator:animation_change` | An option that opens or closes started or settled, from the visitor's switch or your `setAnimationState()`. `detail = { partId, partKey, variantId, handle, open, moving }`; `moving` with `open` is opening, without it closing. Label your control from it the way the published panel does. |
 | `togenar:configurator:enquire` | Shopper tapped the summary panel's enquire button, or your page called `enquire()` (needs the `enquire` attribute or the project's quote form). `detail = { parts, skus, shareUrl }`. |
-| `togenar:ar-busy` | `detail = { busy }`. `true` from an `enterAR()` tap until the shopper is back from AR or the launch ended without it. Render your own AR button busy from it. |
+| `togenar:ar-busy` | `detail = { busy, phase }`. `busy` is `true` from an `enterAR()` tap until the shopper is back from AR or the launch ended without it. Render your own AR button busy from it. `phase` is `preparing`, `opening`, `ready` (Safari waits for a tap to open the prepared file) or `idle`. |
+| `togenar:ar-notice` | `detail = { kind, text }`. What the shopper is being told about an AR launch: still being prepared, slow connection, ready, could not be prepared. The viewer already shows it, in its own language; use it when your AR button sits away from the viewer. `kind` is `progress`, `success`, `warning`, or `null` with an empty `text` when there is nothing to say any more. |
 | `togenar:ar-add-to-cart` | Shopper added the configured product to the cart from **inside iOS AR** (enable **AR Add to Cart** per project in WebAR settings). `detail = { surface, arMode, label, projectId }`. Wire it to your cart. Android has no in-AR button — call `addedToCart()` from your own button instead, and the add is credited to the AR session. |
 | `togenar:commerce:add_to_cart_success` / `…_fail` | Emitted by the viewer's own commerce flows. To report **your** cart call, use `addedToCart()` above. |
 | `togenar:error` | Load/config failure. |

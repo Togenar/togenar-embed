@@ -1,4 +1,5 @@
 const WARN_PREFIX = 'togenar-shopify:';
+const STANDARD_EVENTS_URL = 'https://cdn.shopify.com/storefront/standard-events.js';
 
 const warn = (...args) => {
   try { console.warn(WARN_PREFIX, ...args); } catch { }
@@ -170,9 +171,60 @@ export const addToCart = async (fetchImpl, root, items) => {
   try { body = await res.json(); } catch { }
   if (!res.ok) {
     const message = (body && (body.description || body.message)) || `cart add failed (${res.status})`;
-    throw new Error(message);
+    const error = new Error(message);
+    error.description = body && body.description;
+    error.errors = body && body.errors;
+    throw error;
   }
   return body;
+};
+
+export const fetchCart = async (fetchImpl, root) => {
+  const res = await fetchImpl(`${root}cart.js`, { headers: { Accept: 'application/json' } });
+  if (!res.ok) throw new Error(`cart fetch failed (${res.status})`);
+  return res.json();
+};
+
+// Horizon and the themes built from it redraw the cart icon and drawer from Shopify's standard
+// storefront events, so an add the theme did not make itself shows nowhere until a reload.
+export const announceCartAdd = (target, standard, items, fetchImpl, root) => {
+  const LinesUpdate = standard && standard.CartLinesUpdateEvent;
+  if (!LinesUpdate || typeof LinesUpdate.createCartFromAjaxResponse !== 'function') return null;
+  let settle = null;
+  const promise = new Promise((resolve, reject) => { settle = { resolve, reject }; });
+  try {
+    const event = new LinesUpdate({
+      action: 'add',
+      context: 'product',
+      lines: items.map((item) => ({ merchandiseId: item.id, quantity: item.quantity })),
+      promise,
+    });
+    if (event.promise && typeof event.promise.catch === 'function') {
+      event.promise.catch((e) => warn('cart refresh after add failed', (e && e.message) || e));
+    }
+    target.dispatchEvent(event);
+  } catch (e) {
+    warn('standard cart event failed', (e && e.message) || e);
+    return null;
+  }
+  const finish = (error) => {
+    if (error && standard.CartErrorEvent) {
+      try {
+        target.dispatchEvent(new standard.CartErrorEvent({
+          error: error.message,
+          code: 'INVALID',
+          detail: { description: error.description, errors: error.errors },
+        }));
+      } catch (e) { warn('standard cart error event failed', (e && e.message) || e); }
+    }
+    return fetchCart(fetchImpl, root)
+      .then((cart) => settle.resolve({
+        cart: LinesUpdate.createCartFromAjaxResponse(cart),
+        detail: { items: cart.items, source: 'togenar-shopify', itemCount: cartItemCount(items), didError: !!error },
+      }))
+      .catch((e) => settle.reject(e));
+  };
+  return { added: () => finish(null), failed: (error) => finish(error) };
 };
 
 export const createShopifyConnector = (el, opts = {}) => {
@@ -200,8 +252,15 @@ export const createShopifyConnector = (el, opts = {}) => {
   let inFlight = false;
   let destroyed = false;
   let arPending = false;
+  let standardEvents = null;
   const warnedSkus = new Set();
   const buttons = [];
+
+  Promise.resolve(opts.standardEvents !== undefined
+    ? opts.standardEvents
+    : import(STANDARD_EVENTS_URL))
+    .then((mod) => { standardEvents = mod || null; })
+    .catch(() => { standardEvents = null; });
 
   const dispatch = (name, detail) => {
     try { el.dispatchEvent(new CustomEvent(name, { detail, bubbles: true, composed: true })); } catch { }
@@ -251,8 +310,13 @@ export const createShopifyConnector = (el, opts = {}) => {
     }
     inFlight = true;
     updateGate();
+    const announced = announceCartAdd(el, standardEvents, items, fetchImpl, root);
     try {
-      const cart = await addToCart(fetchImpl, root, items);
+      const cart = await addToCart(fetchImpl, root, items).catch((e) => {
+        if (announced) announced.failed(e);
+        throw e;
+      });
+      if (announced) announced.added();
       dispatch('togenar:commerce:add_to_cart_success', { items, cart, skus: currentSkus() });
       try {
         if (typeof el.addedToCart === 'function') {

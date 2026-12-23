@@ -115,6 +115,16 @@ const splitPreview = (qs) => {
   return { token, rest: rest.toString() };
 };
 
+const AR_BUTTON_TEXT = {
+  en: { preparing: 'Preparing AR', opening: 'Opening AR', ready: 'AR is ready, tap to open' },
+  tr: { preparing: 'AR hazırlanıyor', opening: 'AR açılıyor', ready: 'AR hazır, açmak için dokunun' },
+  ru: { preparing: 'AR готовится', opening: 'AR открывается', ready: 'AR готов, нажмите, чтобы открыть' },
+};
+// The viewer always answers a preparation, ready or failed, well inside this.
+const AR_PREPARE_LIMIT_MS = 180000;
+// The button takes no tap this long after a launch, so an impatient second one does not restart the download.
+const AR_OPENING_LOCK_MS = 5000;
+
 class TogenarEmbed extends HTMLElement {
   static get observedAttributes() {
     return [
@@ -160,8 +170,9 @@ class TogenarEmbed extends HTMLElement {
   #fallbackTimer = null;
   #arLaunch = null;
   #arBtn = null;
-  #arBusyCleanup = null;
-  #arBusy = false;
+  #arLabel = null;
+  #arPhaseCleanup = null;
+  #arPhase = 'idle';
   #arAutoLaunchUntil = 0;
   #frameLoaded = false;
   #frameKey = null;
@@ -237,7 +248,8 @@ class TogenarEmbed extends HTMLElement {
       }
       .ar-btn:hover { background: #111; }
       .ar-btn svg { width: 18px; height: 18px; flex: 0 0 auto; }
-      .ar-btn.busy { pointer-events: none; opacity: 0.85; }
+      .ar-btn.busy { opacity: 0.85; }
+      .ar-btn:disabled { pointer-events: none; }
       .ar-btn.busy svg { display: none; }
       .ar-btn .ar-spin {
         display: none;
@@ -250,6 +262,17 @@ class TogenarEmbed extends HTMLElement {
         flex: 0 0 auto;
       }
       .ar-btn.busy .ar-spin { display: inline-block; }
+      .ar-btn::before {
+        content: '';
+        position: absolute;
+        inset: 0;
+        z-index: -1;
+        border-radius: inherit;
+        background: rgba(255,255,255,0.22);
+        clip-path: inset(0 100% 0 0 round 999px);
+      }
+      .ar-btn.preparing::before { animation: ar-fill 45s cubic-bezier(.1,.7,.3,1) forwards; }
+      @keyframes ar-fill { to { clip-path: inset(0 8% 0 0 round 999px); } }
     `;
 
     this.#root = document.createElement('div');
@@ -279,7 +302,8 @@ class TogenarEmbed extends HTMLElement {
     this.#arBtn.className = 'ar-btn';
     this.#arBtn.setAttribute('part', 'ar-button');
     this.#arBtn.style.display = 'none';
-    this.#arBtn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l9 5v10l-9 5-9-5V7l9-5z"/><path d="M3.3 7L12 12l8.7-5M12 22V12"/></svg><span class="ar-spin" aria-hidden="true"></span><span>AR</span>';
+    this.#arBtn.innerHTML = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2l9 5v10l-9 5-9-5V7l9-5z"/><path d="M3.3 7L12 12l8.7-5M12 22V12"/></svg><span class="ar-spin" aria-hidden="true"></span><span class="ar-label" aria-live="polite">AR</span>';
+    this.#arLabel = this.#arBtn.querySelector('.ar-label');
     this.#arBtn.addEventListener('click', (e) => { try { e.preventDefault(); } catch {} try { this.enterAR(); } catch {} });
 
     this.#root.appendChild(ratio);
@@ -332,11 +356,11 @@ class TogenarEmbed extends HTMLElement {
         if (name === 'ar-urls') {
           this.#arLaunch = record.detail ?? null;
           try { this.#updateArButton(); } catch {}
-          try { this.#maybeAutoLaunchAr(); } catch {}
+          try { this.#settlePreparedAr(); } catch {}
         }
 
         if (name === 'ar-prepare-failed') {
-          try { this.#clearArBusy(); } catch {}
+          try { this.#setArPhase('idle'); } catch {}
         }
 
         this.dispatchEvent(new CustomEvent(`togenar:${name}`.replace('::', ':'), {
@@ -357,7 +381,7 @@ class TogenarEmbed extends HTMLElement {
 
   disconnectedCallback() {
     try { window.removeEventListener('message', this.#onMessage); } catch {}
-    try { this.#clearArBusy(); } catch {}
+    try { this.#setArPhase('idle'); } catch {}
     try { for (const [, entry] of this.#pending) { clearTimeout(entry.timer); entry.reject(new Error('togenar: embed disconnected')); } } catch {}
     this.#pending.clear();
     this.#preflight.length = 0;
@@ -483,7 +507,7 @@ class TogenarEmbed extends HTMLElement {
       if (this.#fallbackTimer) { clearTimeout(this.#fallbackTimer); this.#fallbackTimer = null; }
       this.#arLaunch = null;
       this.#lastSelection = null;
-      try { this.#clearArBusy(); } catch {}
+      try { this.#setArPhase('idle'); } catch {}
       try { this.#updateArButton(); } catch {}
 
       const url = buildViewerUrl({ ...frame, preview, pageUrl });
@@ -745,59 +769,76 @@ class TogenarEmbed extends HTMLElement {
     }, delayMs);
   }
 
-  #setArBusy(failsafeMs = 45000) {
-    this.#resetArBusy();
+  /** The one place the AR launch state lives: idle, preparing, ready (iOS waits for a tap), opening. */
+  #setArPhase(phase, limitMs = 0) {
+    this.#arAutoLaunchUntil = 0;
+    const cleanup = this.#arPhaseCleanup;
+    this.#arPhaseCleanup = null;
+    if (cleanup) cleanup();
+
     const btn = this.#arBtn;
+    const busy = phase === 'preparing' || phase === 'opening';
     if (btn) {
-      btn.classList.add('busy');
-      btn.disabled = true;
+      btn.classList.toggle('busy', busy);
+      btn.classList.toggle('preparing', phase === 'preparing');
+      btn.disabled = busy;
     }
+    if (phase === 'opening') this.#watchArReturn(limitMs);
+    if (phase === 'preparing') {
+      const timer = setTimeout(() => this.#setArPhase('idle'), limitMs);
+      this.#arPhaseCleanup = () => clearTimeout(timer);
+    }
+
+    if (phase === this.#arPhase) return;
+    this.#arPhase = phase;
+    this.#updateArButton();
+    try { this.#command('ar-phase', { phase }); } catch {}
+    this.dispatchEvent(new CustomEvent('togenar:ar-busy', { bubbles: true, detail: { busy, phase } }));
+  }
+
+  // iOS can show Quick Look without ever hiding the page, so a touch on the page counts as being back too.
+  #watchArReturn(limitMs) {
+    const done = () => this.#setArPhase('idle');
     let wasHidden = false;
-    const onVis = () => {
-      try {
-        if (document.visibilityState === 'hidden') { wasHidden = true; return; }
-      } catch {}
-      if (wasHidden) this.#clearArBusy();
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') { wasHidden = true; return; }
+      if (wasHidden) done();
     };
-    const timer = setTimeout(() => this.#clearArBusy(), failsafeMs);
-    try { document.addEventListener('visibilitychange', onVis); } catch {}
-    this.#arBusyCleanup = () => {
-      try { clearTimeout(timer); } catch {}
-      try { document.removeEventListener('visibilitychange', onVis); } catch {}
-      if (btn) { try { btn.classList.remove('busy'); btn.disabled = false; } catch {} }
+    const limit = setTimeout(done, limitMs);
+    const unlock = setTimeout(() => {
+      if (this.#arBtn) this.#arBtn.disabled = false;
+      window.addEventListener('pointerdown', done, { capture: true, passive: true });
+    }, AR_OPENING_LOCK_MS);
+    document.addEventListener('visibilitychange', onVisibility);
+    this.#arPhaseCleanup = () => {
+      clearTimeout(limit);
+      clearTimeout(unlock);
+      window.removeEventListener('pointerdown', done, { capture: true });
+      document.removeEventListener('visibilitychange', onVisibility);
     };
-    this.#announceArBusy(true);
   }
 
-  #clearArBusy() {
-    this.#resetArBusy();
-    this.#announceArBusy(false);
+  #uiLang() {
+    const lang = pick(this.getAttribute('lang')) || pick(this.getAttribute('locale')) || '';
+    const code = lang.toLowerCase().split(/[-_]/)[0];
+    return Object.hasOwn(AR_BUTTON_TEXT, code) ? code : 'en';
   }
 
-  #resetArBusy() {
-    this.#arAutoLaunchUntil = 0;
-    const fn = this.#arBusyCleanup;
-    this.#arBusyCleanup = null;
-    if (fn) { try { fn(); } catch {} }
-  }
-
-  #announceArBusy(busy) {
-    if (this.#arBusy === busy) return;
-    this.#arBusy = busy;
-    this.dispatchEvent(new CustomEvent('togenar:ar-busy', { bubbles: true, detail: { busy } }));
-  }
-
-  #maybeAutoLaunchAr() {
-    if (!this.#arAutoLaunchUntil) return;
-    if (Date.now() > this.#arAutoLaunchUntil) { this.#clearArBusy(); return; }
+  #settlePreparedAr() {
     const ar = this.#arLaunch;
-    if (!ar || ar.arSupportEnabled === false) { this.#clearArBusy(); return; }
     const { isIOS, isAndroid, iosNamedBrowser, iosSafariAnchor } = this.#platform();
-    const url = isIOS ? ar.iosHref : (isAndroid ? ar.androidIntent : null);
+    const url = ar && ar.arSupportEnabled !== false
+      ? (isIOS ? ar.iosHref : (isAndroid ? ar.androidIntent : null))
+      : null;
+    if (this.#arPhase === 'ready' && !url) { this.#setArPhase('idle'); return; }
+    if (!this.#arAutoLaunchUntil) return;
+    if (Date.now() > this.#arAutoLaunchUntil || !ar || ar.arSupportEnabled === false) { this.#setArPhase('idle'); return; }
     if (!url) return;
-    this.#arAutoLaunchUntil = 0;
+    // Safari opens Quick Look from a tap only, and that tap is gone by now.
+    if (iosSafariAnchor) { this.#setArPhase('ready'); return; }
+    this.#setArPhase('opening', 90000);
     if (isAndroid && ar.arCta) { try { this.#command('ar-launched', { method: 'scene-viewer' }); } catch {} }
-    if (isIOS && !iosSafariAnchor && !iosNamedBrowser) this.#armInAppSafariEscape();
+    if (isIOS && !iosNamedBrowser) this.#armInAppSafariEscape();
     try { window.location.href = url; } catch {}
   }
 
@@ -808,7 +849,7 @@ class TogenarEmbed extends HTMLElement {
       if (ar && ar.arSupportEnabled === false) return Promise.resolve({ ok: false, reason: 'ar-disabled' });
 
       if (isIOS && ar && ar.iosHref && !iosSafariAnchor) {
-        this.#setArBusy(120000);
+        this.#setArPhase('opening', 120000);
         if (!iosNamedBrowser) {
           let escaped = false;
           try {
@@ -830,7 +871,7 @@ class TogenarEmbed extends HTMLElement {
       }
 
       if (isIOS && ar && ar.iosHref) {
-        this.#setArBusy();
+        this.#setArPhase('opening', 45000);
         const a = document.createElement('a');
         a.rel = 'ar';
         a.href = ar.iosHref;
@@ -867,14 +908,14 @@ class TogenarEmbed extends HTMLElement {
 
       if (isAndroid && ar && ar.androidIntent) {
         if (ar.arCta) { try { this.#command('ar-launched', { method: 'scene-viewer' }); } catch {} }
-        this.#setArBusy();
+        this.#setArPhase('opening', 45000);
         try { window.location.href = ar.androidIntent; } catch {}
         return Promise.resolve({ ok: true, method: 'scene-viewer' });
       }
 
       if (isIOS || isAndroid) {
-        this.#setArBusy(90000);
-        this.#arAutoLaunchUntil = Date.now() + 90000;
+        this.#setArPhase('preparing', AR_PREPARE_LIMIT_MS);
+        this.#arAutoLaunchUntil = Date.now() + AR_PREPARE_LIMIT_MS;
         try { this.#command('prepare-ar', {}); } catch {}
         return Promise.resolve({ ok: true, method: 'preparing' });
       }
@@ -913,7 +954,7 @@ class TogenarEmbed extends HTMLElement {
   }
 
   isArBusy() {
-    return this.#arBusy;
+    return this.#arPhase === 'preparing' || this.#arPhase === 'opening';
   }
 
   // `controls="off"` hands the whole surface to the page — our own AR button included, or the one
@@ -929,6 +970,7 @@ class TogenarEmbed extends HTMLElement {
     const off = attr === 'off' || attr === 'none' || attr === 'false' || attr === '0' || this.#controlsOff();
     const show = !off && this.isArAvailable();
     this.#arBtn.style.display = show ? 'inline-flex' : 'none';
+    if (this.#arLabel) this.#arLabel.textContent = AR_BUTTON_TEXT[this.#uiLang()][this.#arPhase] || 'AR';
   }
 
   #launcherUrl() {

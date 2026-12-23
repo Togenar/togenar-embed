@@ -42,6 +42,27 @@ export interface TogenarShopifyOptions {
   fetchImpl?: typeof fetch;
   win?: Window;
   doc?: Document;
+  /**
+   * Shopify's standard storefront events module, whose `CartLinesUpdateEvent` and `CartErrorEvent`
+   * the connector sends around every add so the theme's cart icon and drawer follow it, as they do
+   * for the theme's own Add to cart button. Defaults to importing
+   * `https://cdn.shopify.com/storefront/standard-events.js`; `null` sends neither event.
+   */
+  standardEvents?: TogenarShopifyStandardEvents | null;
+}
+
+/** The part of Shopify's standard storefront events module the connector uses. */
+export interface TogenarShopifyStandardEvents {
+  CartLinesUpdateEvent: {
+    new (init: {
+      action: 'add';
+      context: string;
+      lines: { merchandiseId: number; quantity: number }[];
+      promise: Promise<{ cart: unknown; detail: Record<string, unknown> }>;
+    }): Event;
+    createCartFromAjaxResponse(cart: unknown): unknown;
+  };
+  CartErrorEvent?: new (init: { error: string; code: string; detail?: Record<string, unknown> }) => Event;
 }
 
 export interface TogenarShopifyConnector {
@@ -83,3 +104,16 @@ export declare const resolveCartItems: (
   shareUrl: string | null,
 ) => { items: TogenarShopifyCartItem[]; unmapped: string[] };
 export declare const addToCart: (fetchImpl: typeof fetch, root: string, items: TogenarShopifyCartItem[]) => Promise<unknown>;
+export declare const fetchCart: (fetchImpl: typeof fetch, root: string) => Promise<unknown>;
+/**
+ * Sends `CartLinesUpdateEvent` from `target` before an add and settles its promise with the cart
+ * afterwards; a failed add also sends `CartErrorEvent`. Returns `null`, and sends nothing, when
+ * `standard` is missing.
+ */
+export declare const announceCartAdd: (
+  target: EventTarget,
+  standard: TogenarShopifyStandardEvents | null,
+  items: TogenarShopifyCartItem[],
+  fetchImpl: typeof fetch,
+  root: string,
+) => { added(): Promise<void>; failed(error: Error): Promise<void> } | null;
