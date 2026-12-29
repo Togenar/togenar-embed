@@ -3,6 +3,18 @@
 Every release of `@togenar/embed`. The release workflow reads the section for the version being
 published and refuses to tag without one, so a version that is not described here cannot ship.
 
+## 1.16.0
+
+- **`ga4`: what shoppers do in 3D, in your Google Analytics.** With the `ga4` attribute the embed
+  reports views, option changes, AR launches, enquiries and cart adds to the Google tag already on
+  your page: `gtag()` when it is there, otherwise the Tag Manager `dataLayer`. Google Analytics knows
+  which campaign brought the visitor, so 3D use lands next to it. The events are named `togenar_*`
+  and never repeat the `add_to_cart` or `purchase` your store sends. Off by default.
+- **Ad clicks without UTM tags are recognised.** A visit that carries only an ad platform's own click
+  identifier (`gclid`, `gbraid`, `wbraid`, `msclkid`, `ttclid`, `yclid`, `fbclid`) used to have no
+  campaign source. The platform's name is now reported as the source. The identifier itself is not
+  recorded, and a `utm_source` on the link always wins.
+
 ## 1.15.0
 
 - **The AR button appears with the other controls.** It used to appear while the product was still

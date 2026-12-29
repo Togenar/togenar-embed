@@ -16,8 +16,8 @@
 `@togenar/embed` is the official Togenar web component. One script tag — or one `import` —
 puts a live 3D product configurator with native iOS / Android AR on any product page:
 shoppers pick colors, materials and options, see the product in their own space, and hand
-your cart the exact configured SKUs. **3.4 KB gzipped, zero dependencies, TypeScript
-definitions included.**
+your cart the exact configured SKUs. **About 8 KB gzipped from our CDN, zero dependencies,
+TypeScript definitions included.**
 
 - **Docs:** [docs.togenar.com](https://docs.togenar.com/embed/quick-start/) — quick start, attributes, full SDK reference
 - **Live tester:** [Test your embed](https://docs.togenar.com/embed/test-your-embed/) — paste a project ID, verify end to end in the browser
@@ -320,6 +320,19 @@ tg.addEventListener('togenar:configurator:enquire', (e) => openQuoteForm(e.detai
 
 Because the tap happens **inside** the configurator, it can be attributed — a buy button that lives
 outside the 3D player cannot be.
+
+### Google Analytics
+
+| Attribute | Purpose |
+| --- | --- |
+| `ga4` | Report `togenar_view`, `togenar_configure`, `togenar_ar_open`, `togenar_enquire` and `togenar_add_to_cart` to the Google tag on your page: `gtag()` when it is there, otherwise the Tag Manager `dataLayer`. Off by default. |
+
+```html
+<togenar-embed project="…" configurator ga4></togenar-embed>
+```
+
+Parameters and the Tag Manager setup are in the
+[Google Analytics guide](https://docs.togenar.com/analytics/insights-and-integrations/#google-analytics).
 
 ### Presentation attributes
 

@@ -115,6 +115,33 @@ const splitPreview = (qs) => {
   return { token, rest: rest.toString() };
 };
 
+// Ad platforms mark a click with an identifier of their own when the link carries no UTM tags. Only
+// the platform's name is read from it, never the identifier. Meta adds fbclid to unpaid shares too,
+// so it names no medium. Same table as viewer/services/campaignTags.js, which reads direct links.
+const CLICK_SOURCES = {
+  gclid: ['google', 'cpc'],
+  gbraid: ['google', 'cpc'],
+  wbraid: ['google', 'cpc'],
+  msclkid: ['bing', 'cpc'],
+  ttclid: ['tiktok', 'cpc'],
+  yclid: ['yandex', 'cpc'],
+  fbclid: ['meta', ''],
+};
+
+const readCampaign = (params) => {
+  const tag = (key) => String(params.get(key) || '').trim().slice(0, 96);
+  const campaign = { utm_source: tag('utm_source'), utm_medium: tag('utm_medium'), utm_campaign: tag('utm_campaign') };
+  if (campaign.utm_source) return campaign;
+
+  // Platforms append theirs at the end, so on an ad link that was shared again the last one is the click.
+  let click = null;
+  for (const [key, value] of params) {
+    if (value && Object.hasOwn(CLICK_SOURCES, key)) click = CLICK_SOURCES[key];
+  }
+  if (!click) return campaign;
+  return { ...campaign, utm_source: click[0], utm_medium: campaign.utm_medium || click[1] };
+};
+
 const AR_BUTTON_TEXT = {
   en: { preparing: 'Preparing AR', opening: 'Opening AR', ready: 'AR is ready, tap to open' },
   tr: { preparing: 'AR hazırlanıyor', opening: 'AR açılıyor', ready: 'AR hazır, açmak için dokunun' },
@@ -343,11 +370,23 @@ class TogenarEmbed extends HTMLElement {
 
         if (name === 'ready') {
           try { this.#status.style.display = 'none'; } catch {}
+          this.#sendToGa4('togenar_view');
         }
 
         if (name === 'configurator:selection_change') {
           this.#lastSelection = record.detail ?? null;
+          const { origin, changed } = record.detail ?? {};
+          // `changed` is absent when a door opened or a pick failed: neither is a new configuration.
+          if (changed && (origin === 'user' || origin === 'sdk')) {
+            this.#sendToGa4('togenar_configure', {
+              togenar_part: changed.partLabel || undefined,
+              togenar_option: changed.variantLabel || undefined,
+              togenar_sku: changed.sku || undefined,
+            });
+          }
         }
+
+        if (name === 'configurator:enquire') this.#sendToGa4('togenar_enquire');
 
         if (name === 'controls') {
           this.#controls = record.detail ?? null;
@@ -543,17 +582,31 @@ class TogenarEmbed extends HTMLElement {
 
   getAttribution() {
     try {
-      const params = new URLSearchParams((window.location && window.location.search) || '');
-      const pick = (key) => String(params.get(key) || '').trim().slice(0, 96);
       return {
-        utm_source: pick('utm_source'),
-        utm_medium: pick('utm_medium'),
-        utm_campaign: pick('utm_campaign'),
+        ...readCampaign(new URLSearchParams((window.location && window.location.search) || '')),
         referrer: String((typeof document !== 'undefined' && document.referrer) || '').slice(0, 512),
       };
     } catch {
       return { utm_source: '', utm_medium: '', utm_campaign: '', referrer: '' };
     }
+  }
+
+  /**
+   * `ga4`: report what the shopper does to the Google tag already on the page, which knows the
+   * campaign. The names are Togenar's own, so the store's `add_to_cart` is never counted twice.
+   */
+  #sendToGa4(name, params = {}) {
+    if (!boolAttr(this.getAttribute('ga4'))) return;
+    const payload = {
+      togenar_project: pick(this.getAttribute('project')) || pick(this.getAttribute('project-id')),
+      ...params,
+    };
+    // In its own microtask: a tag that throws must not cost the shopper a cart call or an AR launch.
+    queueMicrotask(() => {
+      if (typeof window.gtag === 'function') { window.gtag('event', name, payload); return; }
+      window.dataLayer = window.dataLayer || [];
+      window.dataLayer.push({ event: name, ...payload });
+    });
   }
 
   #sendHostAttribution() {
@@ -729,6 +782,8 @@ class TogenarEmbed extends HTMLElement {
 
   addedToCart(detail = {}) {
     this.#command('added-to-cart', detail || {});
+    const { value, currency, quantity, sku } = detail || {};
+    this.#sendToGa4('togenar_add_to_cart', { value, currency, quantity, togenar_sku: sku });
   }
 
   purchased(detail = {}) {
@@ -793,6 +848,7 @@ class TogenarEmbed extends HTMLElement {
     this.#arPhase = phase;
     this.#updateArButton();
     try { this.#command('ar-phase', { phase }); } catch {}
+    if (phase === 'opening') this.#sendToGa4('togenar_ar_open');
     this.dispatchEvent(new CustomEvent('togenar:ar-busy', { bubbles: true, detail: { busy, phase } }));
   }
 

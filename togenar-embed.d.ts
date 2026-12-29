@@ -623,6 +623,11 @@ export interface TogenarEmbedAttributes {
   'size-hints'?: string | boolean;
   /** Suppress analytics for this embed. */
   na?: string | boolean;
+  /**
+   * Report views, option changes, AR launches, enquiries and cart adds to the Google tag on your
+   * page: `gtag()` when it is there, otherwise the Tag Manager `dataLayer`. Off by default.
+   */
+  ga4?: string | boolean;
   /** `off` / `none` / `false` / `0` hides the built-in AR button so you can call `enterAR()`. */
   'ar-button'?: string;
   /**
